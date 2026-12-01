@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#79c7ef">
+  <title>Minecraft.io — Block Builder</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #79c7ef; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hud { position: fixed; inset: 0; color: white; pointer-events: none; text-shadow: 0 2px 3px #000b; }
+    #topbar { position: absolute; top: 16px; left: 16px; display: flex; align-items: center; gap: 12px; }
+    #brand { font-weight: 900; font-size: 19px; letter-spacing: .3px; }
+    #help { padding: 8px 11px; border: 1px solid #ffffff50; border-radius: 9px; background: #15253480; font-size: 12px; }
+    #crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%,-50%); opacity: .9; }
+    #crosshair::before, #crosshair::after { content: ""; position: absolute; background: white; border: 1px solid #222; border-radius: 1px; }
+    #crosshair::before { width: 2px; height: 18px; left: 8px; top: 0; }
+    #crosshair::after { height: 2px; width: 18px; left: 0; top: 8px; }
+    #hotbar { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 5px; padding: 6px; border: 2px solid #ffffff8a; border-radius: 9px; background: #17212ccc; }
+    .slot { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border: 2px solid #ffffff42; border-radius: 5px; background: #ffffff19; font-size: 25px; }
+    .slot.active { border-color: white; background: #ffffff40; box-shadow: 0 0 0 2px #202a35; }
+    .slot small { position: absolute; top: 1px; left: 4px; font-size: 10px; font-weight: 700; }
+    #tip { position: absolute; bottom: 88px; left: 50%; transform: translateX(-50%); padding: 7px 10px; border-radius: 7px; background: #17212c99; font-size: 12px; white-space: nowrap; }
+    #overlay { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: linear-gradient(#122b3b40,#122b3b85); color: white; text-align: center; }
+    #card { width: min(460px, 100%); padding: 30px; border: 1px solid #ffffff70; border-radius: 18px; background: #17212ceF; box-shadow: 0 22px 70px #0006; }
+    h1 { margin: 0 0 8px; font-size: clamp(30px, 8vw, 46px); line-height: 1; }
+    #card p { color: #d7e5ef; line-height: 1.55; }
+    button { pointer-events: auto; border: 0; border-radius: 10px; padding: 13px 22px; background: #68c64d; color: #10220c; font-weight: 850; font-size: 16px; cursor: pointer; }
+    button:hover { background: #7de15e; }
+    #error { display: none; color: #ffd1d1; font-size: 13px; }
+    @media (max-width: 520px) { #help { display:none; } .slot { width: 43px; height: 43px; } #hotbar { gap: 3px; bottom: 14px; } #tip { bottom: 73px; font-size: 11px; } }
+  </style>
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <div id="topbar"><div id="brand">🧱 Minecraft.io</div><div id="help">WASD move · Space jump · Mouse look · Click mine · Right-click place</div></div>
+    <div id="crosshair"></div>
+    <div id="tip">Choose a block with 1–5</div>
+    <div id="hotbar" aria-label="Block inventory"></div>
+  </div>
+  <div id="overlay">
+    <div id="card">
+      <h1>Block Builder</h1>
+      <p>Explore a little block world. Break blocks, pick a block, and build whatever you imagine.</p>
+      <p><b>WASD</b> move · <b>Mouse</b> look · <b>Space</b> jump<br><b>Left click</b> break · <b>Right click</b> place · <b>1–5</b> choose block<br><small>Press Esc to pause. Click the game to continue.</small></p>
+      <button id="start">Play</button>
+      <p id="error"></p>
+    </div>
+  </div>
+  <script type="module">
+    import * as THREE from 'three';
+
+    const overlay = document.querySelector('#overlay');
+    const startButton = document.querySelector('#start');
+    const errorBox = document.querySelector('#error');
+    const hotbar = document.querySelector('#hotbar');
+    const BLOCKS = [
+      { id: 'grass', name: 'Grass', icon: '🟩', color: 0x62ad45 },
+      { id: 'dirt', name: 'Dirt', icon: '🟫', color: 0x8b5a35 },
+      { id: 'stone', name: 'Stone', icon: '⬜', color: 0x92999b },
+      { id: 'wood', name: 'Wood', icon: '🪵', color: 0x9b682f },
+      { id: 'sand', name: 'Sand', icon: '🟨', color: 0xd8c179 }
+    ];
+    let selected = 0;
+    const slots = BLOCKS.map((block, i) => {
+      const slot = document.createElement('div');
+      slot.className = 'slot' + (i === 0 ? ' active' : '');
+      slot.title = `${i + 1}: ${block.name}`;
+      slot.innerHTML = `<small>${i + 1}</small>${block.icon}`;
+      hotbar.append(slot);
+      return slot;
+    });
+    function selectBlock(index) {
+      selected = (index + BLOCKS.length) % BLOCKS.length;
+      slots.forEach((slot, i) => slot.classList.toggle('active', i === selected));
+      document.querySelector('#tip').textContent = `Selected: ${BLOCKS[selected].name} · 1–5 to change`;
+    }
+
+    let scene, camera, renderer, controls;
+    try {
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x79c7ef);
+      scene.fog = new THREE.Fog(0x79c7ef, 18, 48);
+      camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 100);
+      camera.position.set(0, 7, 11);
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      document.body.prepend(renderer.domElement);
+
+      scene.add(new THREE.HemisphereLight(0xdff4ff, 0x69734a, 2.0));
+      const sun = new THREE.DirectionalLight(0xfff1cf, 2.4);
+      sun.position.set(-12, 24, 12);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      scene.add(sun);
+
+      const materials = Object.fromEntries(BLOCKS.map(b => [b.id, new THREE.MeshLambertMaterial({ color: b.color })]));
+      const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
+      const blocks = new Map();
+      const key = (x, y, z) => `${x},${y},${z}`;
+      function addBlock(x, y, z, type) {
+        const k = key(x, y, z);
+        if (blocks.has(k)) return;
+        const mesh = new THREE.Mesh(cubeGeo, materials[type] || materials.grass);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData = { x, y, z, type };
+        scene.add(mesh);
+        blocks.set(k, mesh);
+      }
+      function removeBlock(mesh) {
+        const { x, y, z } = mesh.userData;
+        if (y <= -1) return;
+        scene.remove(mesh);
+        blocks.delete(key(x, y, z));
+      }
+
+      // A small rolling island with a grass top, dirt below, and a solid stone base.
+      for (let x = -12; x <= 12; x++) {
+        for (let z = -12; z <= 12; z++) {
+          const hills = Math.sin(x * 0.43) * 0.8 + Math.cos(z * 0.38) * 0.65 + Math.sin((x + z) * 0.24) * 0.45;
+          const height = Math.max(1, Math.round(2 + hills));
+          for (let y = -2; y <= height; y++) {
+            const type = y === height ? 'grass' : y >= height - 2 ? 'dirt' : 'stone';
+            addBlock(x, y, z, type);
+          }
+        }
+      }
+      // A few simple trees make the island feel like a world.
+      for (const [tx, tz] of [[-7, -4], [6, 5], [2, -8], [-3, 8]]) {
+        const base = Math.max(1, Math.round(2 + Math.sin(tx * .43) * .8 + Math.cos(tz * .38) * .65 + Math.sin((tx + tz) * .24) * .45));
+        for (let y = 1; y <= 3; y++) addBlock(tx, base + y, tz, 'wood');
+        for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = 2; dy <= 4; dy++) {
+          if (Math.abs(dx) + Math.abs(dz) + Math.max(0, dy - 3) <= 3 && !(dx === 0 && dz === 0 && dy < 4)) addBlock(tx + dx, base + dy, tz + dz, 'grass');
+        }
+      }
+
+      // Simple first-person camera controls and block interaction.
+      const player = { position: new THREE.Vector3(0, 5, 0), velocityY: 0, yaw: 0, pitch: 0, onGround: false };
+      const keys = new Set();
+      const raycaster = new THREE.Raycaster();
+      raycaster.far = 6;
+      const direction = new THREE.Vector3();
+      let locked = false;
+      function updateCamera() {
+        camera.position.copy(player.position);
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = player.yaw;
+        camera.rotation.x = player.pitch;
+      }
+      function isSolidAt(x, y, z) {
+        return blocks.has(key(Math.round(x), Math.round(y), Math.round(z)));
+      }
+      function playerBlocked(nextX, nextZ) {
+        const feet = player.position.y - 1.55;
+        for (const x of [nextX - .28, nextX + .28]) for (const z of [nextZ - .28, nextZ + .28]) {
+          if (isSolidAt(x, feet + .1, z) || isSolidAt(x, feet + .9, z)) return true;
+        }
+        return false;
+      }
+      function lockMouse() { renderer.domElement.requestPointerLock?.(); }
+      document.addEventListener('pointerlockchange', () => {
+        locked = document.pointerLockElement === renderer.domElement;
+        overlay.style.display = locked ? 'none' : 'grid';
+      });
+      startButton.addEventListener('click', lockMouse);
+      renderer.domElement.addEventListener('click', () => { if (!locked) lockMouse(); });
+      document.addEventListener('mousemove', e => {
+        if (!locked) return;
+        player.yaw -= e.movementX * .0023;
+        player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * .0023, -1.48, 1.48);
+      });
+      document.addEventListener('keydown', e => {
+        keys.add(e.code);
+        if (e.code.startsWith('Digit')) {
+          const n = Number(e.code.slice(5));
+          if (n >= 1 && n <= BLOCKS.length) selectBlock(n - 1);
+        }
+        if (e.code === 'Space') e.preventDefault();
+      });
+      document.addEventListener('keyup', e => keys.delete(e.code));
+      window.addEventListener('blur', () => keys.clear());
+      renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+      renderer.domElement.addEventListener('mousedown', e => {
+        if (!locked) return;
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        const hit = raycaster.intersectObjects([...blocks.values()], false)[0];
+        if (!hit) return;
+        if (e.button === 0) removeBlock(hit.object);
+        if (e.button === 2 && hit.face) {
+          const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+          const { x, y, z } = hit.object.userData;
+          const px = x + Math.round(normal.x), py = y + Math.round(normal.y), pz = z + Math.round(normal.z);
+          const nearPlayer = Math.abs(px - player.position.x) < .75 && Math.abs(pz - player.position.z) < .75 && Math.abs(py - (player.position.y - 1)) < 1.8;
+          if (!nearPlayer) addBlock(px, py, pz, BLOCKS[selected].id);
+        }
+      });
+
+      let previous = performance.now();
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min((now - previous) / 1000, .05);
+        previous = now;
+        if (locked) {
+          const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
+          const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+          const length = Math.hypot(forward, strafe) || 1;
+          const speed = keys.has('ShiftLeft') ? 7 : 4.5;
+          const dx = (Math.sin(player.yaw) * forward + Math.cos(player.yaw) * strafe) / length * speed * dt;
+          const dz = (-Math.cos(player.yaw) * forward + Math.sin(player.yaw) * strafe) / length * speed * dt;
+          if (!playerBlocked(player.position.x + dx, player.position.z)) player.position.x += dx;
+          if (!playerBlocked(player.position.x, player.position.z + dz)) player.position.z += dz;
+          if (keys.has('Space') && player.onGround) { player.velocityY = 7; player.onGround = false; }
+          player.velocityY -= 19 * dt;
+          player.position.y += player.velocityY * dt;
+          const groundY = Math.floor(player.position.y - 1.6);
+          let standing = false;
+          for (const x of [player.position.x - .2, player.position.x + .2]) for (const z of [player.position.z - .2, player.position.z + .2]) {
+            if (isSolidAt(x, groundY, z)) standing = true;
+          }
+          if (standing && player.velocityY <= 0) {
+            player.position.y = groundY + 1.6;
+            player.velocityY = 0;
+            player.onGround = true;
+          } else player.onGround = false;
+          if (player.position.y < -10) { player.position.set(0, 8, 0); player.velocityY = 0; }
+        }
+        updateCamera();
+        renderer.render(scene, camera);
+      }
+      requestAnimationFrame(animate);
+      window.addEventListener('resize', () => {
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      });
+    } catch (error) {
+      console.error(error);
+      errorBox.style.display = 'block';
+      errorBox.textContent = 'The 3D game could not start. Try a modern browser with WebGL enabled, then refresh.';
+    }
+  </script>
+</body>
+</html>
