@@ -18,8 +18,8 @@
     #crosshair::before, #crosshair::after { content: ""; position: absolute; background: white; border: 1px solid #222; }
     #crosshair::before { width: 2px; height: 18px; left: 8px; }
     #crosshair::after { height: 2px; width: 18px; top: 8px; }
-    #hotbar { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 5px; padding: 6px; border: 2px solid #ffffff8a; border-radius: 9px; background: #17212ccc; }
-    .slot { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border: 2px solid #ffffff42; border-radius: 5px; background: #ffffff19; font-size: 25px; }
+    #hotbar { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 6px; border: 2px solid #ffffff8a; border-radius: 9px; background: #17212ccc; }
+    .slot { position: relative; display: grid; place-items: center; width: 46px; height: 46px; border: 2px solid #ffffff42; border-radius: 5px; background: #ffffff19; font-size: 23px; }
     .slot.active { border-color: white; background: #ffffff40; }
     .slot small { position: absolute; top: 1px; left: 4px; font-size: 10px; font-weight: 700; }
     #tip { position: absolute; bottom: 88px; left: 50%; transform: translateX(-50%); padding: 7px 10px; border-radius: 7px; background: #17212c99; font-size: 12px; white-space: nowrap; }
@@ -30,19 +30,19 @@
     button { pointer-events: auto; border: 0; border-radius: 10px; padding: 13px 22px; background: #68c64d; color: #10220c; font-weight: 850; font-size: 16px; cursor: pointer; }
     button:hover { background: #7de15e; }
     #error { display: none; color: #ffd1d1; font-size: 13px; }
-    @media (max-width: 520px) { #help { display:none; } .slot { width: 43px; height: 43px; } #hotbar { gap: 3px; bottom: 14px; } #tip { bottom: 73px; font-size: 11px; } }
+    @media (max-width: 520px) { #help { display:none; } .slot { width: 42px; height: 42px; } #hotbar { gap: 2px; bottom: 14px; } #tip { bottom: 73px; font-size: 11px; } }
   </style>
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
   <div id="hud">
     <div id="topbar"><div id="brand">🧱 Minecraft.io</div><div id="help">WASD move · Space jump · Mouse look · Click mine · Right-click place</div></div>
-    <div id="crosshair"></div><div id="tip">Choose a block with 1–5</div><div id="hotbar" aria-label="Block inventory"></div>
+    <div id="crosshair"></div><div id="tip">Choose a block with 1–6</div><div id="hotbar" aria-label="Block inventory"></div>
   </div>
   <div id="overlay"><div id="card">
     <h1>Block Builder</h1>
     <p>Explore a little block world. Break blocks, pick a block, and build whatever you imagine.</p>
-    <p><b>WASD</b> move · <b>Mouse</b> look · <b>Space</b> jump<br><b>Left click</b> break · <b>Right click</b> place · <b>1–5</b> choose block<br><small>If mouse capture is unavailable, use arrow keys to look around. Press Esc to pause.</small></p>
+    <p><b>WASD</b> move · <b>Mouse</b> look · <b>Space</b> jump<br><b>Left click</b> break · <b>Right click</b> place · <b>1–6</b> choose block<br><small>Dig down to discover deep gold caverns. If mouse capture is unavailable, use arrow keys or drag to look. Press Esc to pause.</small></p>
     <button id="start">Play</button><p id="error"></p>
   </div></div>
   <script type="module">
@@ -50,47 +50,109 @@
     const overlay = document.querySelector('#overlay');
     const errorBox = document.querySelector('#error');
     const hotbar = document.querySelector('#hotbar');
+    const WORLD_RADIUS = 12;
+    const WORLD_BOTTOM = -200;
     const BLOCKS = [
       { id: 'grass', name: 'Grass', icon: '🟩', color: 0x62ad45 },
       { id: 'dirt', name: 'Dirt', icon: '🟫', color: 0x8b5a35 },
       { id: 'stone', name: 'Stone', icon: '⬜', color: 0x92999b },
       { id: 'wood', name: 'Wood', icon: '🪵', color: 0x9b682f },
-      { id: 'sand', name: 'Sand', icon: '🟨', color: 0xd8c179 }
+      { id: 'sand', name: 'Sand', icon: '🟨', color: 0xd8c179 },
+      { id: 'gold', name: 'Gold', icon: '🟨', color: 0xd9a51c }
     ];
     let selected = 0, playing = false, locked = false, dragging = false, lastPointer = null;
     const slots = BLOCKS.map((b, i) => {
       const slot = document.createElement('div'); slot.className = 'slot' + (i === 0 ? ' active' : '');
       slot.title = `${i + 1}: ${b.name}`; slot.innerHTML = `<small>${i + 1}</small>${b.icon}`; hotbar.append(slot); return slot;
     });
-    function selectBlock(i) { selected = (i + BLOCKS.length) % BLOCKS.length; slots.forEach((s, n) => s.classList.toggle('active', n === selected)); document.querySelector('#tip').textContent = `Selected: ${BLOCKS[selected].name} · 1–5 to change`; }
+    function selectBlock(i) { selected = (i + BLOCKS.length) % BLOCKS.length; slots.forEach((s, n) => s.classList.toggle('active', n === selected)); document.querySelector('#tip').textContent = `Selected: ${BLOCKS[selected].name} · 1–6 to change`; }
 
     let scene, camera, renderer;
     try {
       scene = new THREE.Scene(); scene.background = new THREE.Color(0x79c7ef); scene.fog = new THREE.Fog(0x79c7ef, 18, 48);
-      camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, .1, 100); camera.position.set(0, 7, 11);
+      camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, .1, 260); camera.position.set(0, 7, 11);
       renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.outputColorSpace = THREE.SRGBColorSpace; document.body.prepend(renderer.domElement);
-      scene.add(new THREE.HemisphereLight(0xdff4ff, 0x69734a, 2));
-      const sun = new THREE.DirectionalLight(0xfff1cf, 2.4); sun.position.set(-12, 24, 12); sun.castShadow = true; scene.add(sun);
+      scene.add(new THREE.HemisphereLight(0xdff4ff, 0x69734a, 2.2));
+      const sun = new THREE.DirectionalLight(0xfff1cf, 2.1); sun.position.set(-12, 24, 12); sun.castShadow = true; scene.add(sun);
       const materials = Object.fromEntries(BLOCKS.map(b => [b.id, new THREE.MeshLambertMaterial({ color: b.color })]));
-      const cube = new THREE.BoxGeometry(1, 1, 1), blocks = new Map(), key = (x,y,z) => `${x},${y},${z}`;
-      function addBlock(x,y,z,type) { const k=key(x,y,z); if(blocks.has(k)) return; const m=new THREE.Mesh(cube,materials[type]||materials.grass); m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; m.userData={x,y,z,type}; scene.add(m); blocks.set(k,m); }
-      function removeBlock(m) { const {x,y,z}=m.userData; if(y<=-1)return; scene.remove(m); blocks.delete(key(x,y,z)); }
-      for(let x=-12;x<=12;x++) for(let z=-12;z<=12;z++) { const h=Math.max(1,Math.round(2+Math.sin(x*.43)*.8+Math.cos(z*.38)*.65+Math.sin((x+z)*.24)*.45)); for(let y=-2;y<=h;y++) addBlock(x,y,z,y===h?'grass':y>=h-2?'dirt':'stone'); }
-      for(const [tx,tz] of [[-7,-4],[6,5],[2,-8],[-3,8]]) { const b=Math.max(1,Math.round(2+Math.sin(tx*.43)*.8+Math.cos(tz*.38)*.65+Math.sin((tx+tz)*.24)*.45)); for(let y=1;y<=3;y++) addBlock(tx,b+y,tz,'wood'); for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)for(let dy=2;dy<=4;dy++)if(Math.abs(dx)+Math.abs(dz)+Math.max(0,dy-3)<=3&&!(dx===0&&dz===0&&dy<4))addBlock(tx+dx,b+dy,tz+dz,'grass'); }
-
-      const player={position:new THREE.Vector3(0,5,0),velocityY:0,yaw:0,pitch:0,onGround:false};
-      const keys=new Set(), raycaster=new THREE.Raycaster(); raycaster.far=6;
-      function updateCamera(){camera.position.copy(player.position);camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;}
-      function solid(x,y,z){return blocks.has(key(Math.round(x),Math.round(y),Math.round(z)));}
-      function blocked(nx,nz){const feet=player.position.y-1.55;for(const x of [nx-.28,nx+.28])for(const z of [nz-.28,nz+.28])if(solid(x,feet+.1,z)||solid(x,feet+.9,z))return true;return false;}
-      function look(dx,dy){player.yaw-=dx*.0023;player.pitch=THREE.MathUtils.clamp(player.pitch-dy*.0023,-1.48,1.48);}
-      async function startGame(){
-        playing=true; overlay.style.display='none';
-        // Pointer lock is optional: some browsers and phones do not support it.
-        try { if(renderer.domElement.requestPointerLock) await renderer.domElement.requestPointerLock(); }
-        catch (err) { console.info('Mouse capture unavailable; use arrow keys or drag to look.',err); }
+      materials.gold = new THREE.MeshLambertMaterial({ color: 0xd9a51c, emissive: 0x8a4c00, emissiveIntensity: .65 });
+      const cube = new THREE.BoxGeometry(1, 1, 1);
+      // All solid voxels are stored, but only blocks beside air are drawn. This keeps the deep world light enough to run in a browser.
+      const blocks = new Map(), meshes = new Map(), key = (x,y,z) => `${x},${y},${z}`;
+      function insideWorld(x,z) { return x >= -WORLD_RADIUS && x <= WORLD_RADIUS && z >= -WORLD_RADIUS && z <= WORLD_RADIUS; }
+      function solidAt(x,y,z) {
+        x=Math.round(x); y=Math.round(y); z=Math.round(z);
+        if (!insideWorld(x,z) || y < WORLD_BOTTOM) return true;
+        return blocks.has(key(x,y,z));
       }
-      document.querySelector('#start').addEventListener('click', startGame);
+      const DIRECTIONS = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+      function exposed(x,y,z) { return DIRECTIONS.some(([dx,dy,dz]) => !solidAt(x+dx,y+dy,z+dz)); }
+      function addMesh(x,y,z,type) {
+        const k=key(x,y,z); if(meshes.has(k)) return;
+        const mesh=new THREE.Mesh(cube,materials[type]||materials.stone); mesh.position.set(x,y,z); mesh.castShadow=true; mesh.receiveShadow=true; mesh.userData={x,y,z,type}; scene.add(mesh); meshes.set(k,mesh);
+      }
+      function addBlock(x,y,z,type) {
+        const k=key(x,y,z); if(blocks.has(k)||!insideWorld(x,z)||y<WORLD_BOTTOM) return;
+        blocks.set(k,type); if(exposed(x,y,z)) addMesh(x,y,z,type);
+      }
+      function removeBlock(mesh) {
+        const {x,y,z}=mesh.userData; if(y<=WORLD_BOTTOM) return;
+        const k=key(x,y,z); blocks.delete(k); scene.remove(mesh); meshes.delete(k);
+        for(const [dx,dy,dz] of DIRECTIONS) { const nx=x+dx,ny=y+dy,nz=z+dz,nk=key(nx,ny,nz),type=blocks.get(nk); if(type&&!meshes.has(nk)&&exposed(nx,ny,nz)) addMesh(nx,ny,nz,type); }
+      }
+
+      // Rolling grass island above a 200-block-deep solid stone world.
+      const heights=new Map();
+      function surfaceHeight(x,z) { const k=`${x},${z}`; if(!heights.has(k)) heights.set(k,Math.max(1,Math.round(2+Math.sin(x*.43)*.8+Math.cos(z*.38)*.65+Math.sin((x+z)*.24)*.45))); return heights.get(k); }
+      // Large connected rooms and winding passages form caverns at several depths.
+      const chambers = [
+        {x:0,y:-16,z:0,r:5.2}, {x:-5,y:-47,z:3,r:5.0}, {x:5,y:-79,z:-4,r:5.5},
+        {x:-3,y:-111,z:-5,r:5.2}, {x:6,y:-143,z:5,r:5.5}, {x:-5,y:-174,z:-3,r:5.1}, {x:0,y:-193,z:2,r:4.7}
+      ];
+      const tunnels = chambers.slice(0,-1).map((a,i)=>[a,chambers[i+1]]);
+      function inCavern(x,y,z) {
+        for(const c of chambers) { const d=((x-c.x)**2+(z-c.z)**2)/(c.r*c.r)+(y-c.y)**2/((c.r*.78)**2); if(d<1) return true; }
+        for(const [a,b] of tunnels) {
+          const vx=b.x-a.x,vy=b.y-a.y,vz=b.z-a.z,den=vx*vx+vy*vy+vz*vz;
+          const t=Math.max(0,Math.min(1,((x-a.x)*vx+(y-a.y)*vy+(z-a.z)*vz)/den));
+          const dx=x-(a.x+t*vx),dy=y-(a.y+t*vy),dz=z-(a.z+t*vz);
+          if(dx*dx+dy*dy+dz*dz<2.0*2.0) return true;
+        }
+        return false;
+      }
+      function randomAt(x,y,z) { const n=Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453; return n-Math.floor(n); }
+      for(let x=-WORLD_RADIUS;x<=WORLD_RADIUS;x++) for(let z=-WORLD_RADIUS;z<=WORLD_RADIUS;z++) {
+        const top=surfaceHeight(x,z);
+        for(let y=WORLD_BOTTOM;y<=top;y++) {
+          if(y>WORLD_BOTTOM+1 && y<top-2 && inCavern(x,y,z)) continue;
+          const type=y===top?'grass':y>=top-2?'dirt':'stone';
+          blocks.set(key(x,y,z),type);
+        }
+      }
+      // Gold ore veins appear in rock along the cavern walls, particularly deep underground.
+      for(const [k,type] of blocks) {
+        if(type!=='stone') continue;
+        const [x,y,z]=k.split(',').map(Number);
+        if(y>-5 || y<=WORLD_BOTTOM+1) continue;
+        const besideCave=DIRECTIONS.some(([dx,dy,dz])=>!blocks.has(key(x+dx,y+dy,z+dz)) && insideWorld(x+dx,z+dz));
+        if(besideCave && randomAt(x,y,z)>.79) blocks.set(k,'gold');
+      }
+      // Now draw the outer surface and all the inside walls of the caves.
+      for(const [k,type] of blocks) { const [x,y,z]=k.split(',').map(Number); if(exposed(x,y,z)) addMesh(x,y,z,type); }
+      // Trees on the surface.
+      for(const [tx,tz] of [[-7,-4],[6,5],[2,-8],[-3,8]]) {
+        const base=surfaceHeight(tx,tz); for(let y=1;y<=3;y++) addBlock(tx,base+y,tz,'wood');
+        for(let dx=-2;dx<=2;dx++) for(let dz=-2;dz<=2;dz++) for(let dy=2;dy<=4;dy++) if(Math.abs(dx)+Math.abs(dz)+Math.max(0,dy-3)<=3&&!(dx===0&&dz===0&&dy<4)) addBlock(tx+dx,base+dy,tz+dz,'grass');
+      }
+
+      const spawnY=surfaceHeight(0,0)+2.12;
+      const player={position:new THREE.Vector3(0,spawnY,0),velocityY:0,yaw:0,pitch:0,onGround:false};
+      const keys=new Set(), raycaster=new THREE.Raycaster(); raycaster.far=8;
+      function updateCamera(){camera.position.copy(player.position);camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;}
+      function blocked(nx,nz){const feet=player.position.y-1.6;for(const x of [nx-.25,nx+.25])for(const z of [nz-.25,nz+.25])if(solidAt(x,feet+.2,z)||solidAt(x,feet+1.05,z))return true;return false;}
+      function look(dx,dy){player.yaw-=dx*.0023;player.pitch=THREE.MathUtils.clamp(player.pitch-dy*.0023,-1.48,1.48);}
+      async function startGame(){playing=true;overlay.style.display='none';try{if(renderer.domElement.requestPointerLock)await renderer.domElement.requestPointerLock();}catch(err){console.info('Mouse capture unavailable; use arrow keys or drag to look.',err);}}
+      document.querySelector('#start').addEventListener('click',startGame);
       document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(!locked&&playing){playing=false;overlay.style.display='grid';}});
       document.addEventListener('pointerlockerror',()=>{locked=false;});
       renderer.domElement.addEventListener('click',()=>{if(!playing)startGame();});
@@ -100,9 +162,30 @@
       document.addEventListener('keydown',e=>{keys.add(e.code);if(e.code.startsWith('Digit')){const n=Number(e.code.slice(5));if(n>=1&&n<=BLOCKS.length)selectBlock(n-1);}if(e.code==='Space')e.preventDefault();});
       document.addEventListener('keyup',e=>keys.delete(e.code)); window.addEventListener('blur',()=>keys.clear());
       renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
-      renderer.domElement.addEventListener('mousedown',e=>{if(!playing||!e.button&&!locked&&dragging)return;raycaster.setFromCamera(new THREE.Vector2(0,0),camera);const hit=raycaster.intersectObjects([...blocks.values()],false)[0];if(!hit)return;if(e.button===0)removeBlock(hit.object);if(e.button===2&&hit.face){const n=hit.face.normal.clone().transformDirection(hit.object.matrixWorld),{x,y,z}=hit.object.userData,px=x+Math.round(n.x),py=y+Math.round(n.y),pz=z+Math.round(n.z);if(!(Math.abs(px-player.position.x)<.75&&Math.abs(pz-player.position.z)<.75&&Math.abs(py-(player.position.y-1))<1.8))addBlock(px,py,pz,BLOCKS[selected].id);}});
+      renderer.domElement.addEventListener('mousedown',e=>{
+        if(!playing||(!locked&&dragging&&e.button===0)) return;
+        raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
+        const hit=raycaster.intersectObjects([...meshes.values()],false)[0]; if(!hit) return;
+        if(e.button===0) removeBlock(hit.object);
+        if(e.button===2&&hit.face){const n=hit.face.normal.clone().transformDirection(hit.object.matrixWorld),{x,y,z}=hit.object.userData,px=x+Math.round(n.x),py=y+Math.round(n.y),pz=z+Math.round(n.z);if(!(Math.abs(px-player.position.x)<.75&&Math.abs(pz-player.position.z)<.75&&Math.abs(py-(player.position.y-1))<1.8))addBlock(px,py,pz,BLOCKS[selected].id);}
+      });
       let previous=performance.now();
-      function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-previous)/1000,.05);previous=now;if(playing){if(!locked){if(keys.has('ArrowLeft'))player.yaw+=2*dt;if(keys.has('ArrowRight'))player.yaw-=2*dt;if(keys.has('ArrowUp'))player.pitch=Math.max(-1.48,player.pitch+2*dt);if(keys.has('ArrowDown'))player.pitch=Math.min(1.48,player.pitch-2*dt);}const f=Number(keys.has('KeyW'))-Number(keys.has('KeyS')),s=Number(keys.has('KeyD'))-Number(keys.has('KeyA')),len=Math.hypot(f,s)||1,speed=keys.has('ShiftLeft')?7:4.5,dx=(Math.sin(player.yaw)*f+Math.cos(player.yaw)*s)/len*speed*dt,dz=(-Math.cos(player.yaw)*f+Math.sin(player.yaw)*s)/len*speed*dt;if(!blocked(player.position.x+dx,player.position.z))player.position.x+=dx;if(!blocked(player.position.x,player.position.z+dz))player.position.z+=dz;if(keys.has('Space')&&player.onGround){player.velocityY=7;player.onGround=false;}player.velocityY-=19*dt;player.position.y+=player.velocityY*dt;const gy=Math.floor(player.position.y-1.6);let standing=false;for(const x of [player.position.x-.2,player.position.x+.2])for(const z of [player.position.z-.2,player.position.z+.2])if(solid(x,gy,z))standing=true;if(standing&&player.velocityY<=0){player.position.y=gy+1.6;player.velocityY=0;player.onGround=true;}else player.onGround=false;if(player.position.y< -10){player.position.set(0,8,0);player.velocityY=0;}}updateCamera();renderer.render(scene,camera);}
+      function animate(now){
+        requestAnimationFrame(animate); const dt=Math.min((now-previous)/1000,.05); previous=now;
+        if(playing){
+          if(!locked){if(keys.has('ArrowLeft'))player.yaw+=2*dt;if(keys.has('ArrowRight'))player.yaw-=2*dt;if(keys.has('ArrowUp'))player.pitch=Math.max(-1.48,player.pitch+2*dt);if(keys.has('ArrowDown'))player.pitch=Math.min(1.48,player.pitch-2*dt);}
+          const f=Number(keys.has('KeyW'))-Number(keys.has('KeyS')),s=Number(keys.has('KeyD'))-Number(keys.has('KeyA')),len=Math.hypot(f,s)||1,speed=keys.has('ShiftLeft')?7:4.5;
+          const dx=(Math.sin(player.yaw)*f+Math.cos(player.yaw)*s)/len*speed*dt,dz=(-Math.cos(player.yaw)*f+Math.sin(player.yaw)*s)/len*speed*dt;
+          if(!blocked(player.position.x+dx,player.position.z)&&Math.abs(player.position.x+dx)<WORLD_RADIUS-.2)player.position.x+=dx;
+          if(!blocked(player.position.x,player.position.z+dz)&&Math.abs(player.position.z+dz)<WORLD_RADIUS-.2)player.position.z+=dz;
+          if(keys.has('Space')&&player.onGround){player.velocityY=7;player.onGround=false;}
+          const oldFeet=player.position.y-1.6; player.velocityY-=19*dt; const nextY=player.position.y+player.velocityY*dt,nextFeet=nextY-1.6; let landingTop=null;
+          if(player.velocityY<=0){for(const x of [player.position.x-.2,player.position.x+.2])for(const z of [player.position.z-.2,player.position.z+.2]){for(let by=Math.floor(oldFeet+.5);by>=Math.floor(nextFeet-.5);by--){if(solidAt(x,by,z)){const top=by+.5;if(oldFeet>=top-.02&&nextFeet<=top+.02)landingTop=landingTop===null?top:Math.max(top,landingTop);break;}}}}
+          if(landingTop!==null){player.position.y=landingTop+1.6;player.velocityY=0;player.onGround=true;}else{player.position.y=nextY;player.onGround=false;}
+          if(player.position.y<WORLD_BOTTOM+2){player.position.set(0,spawnY,0);player.velocityY=0;}
+        }
+        updateCamera();renderer.render(scene,camera);
+      }
       requestAnimationFrame(animate);
       window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));});
       window.addEventListener('unhandledrejection',e=>{errorBox.style.display='block';errorBox.textContent='A game component failed to load. Check your internet connection and reload.';console.error(e.reason);});
