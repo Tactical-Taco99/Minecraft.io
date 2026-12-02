@@ -1,1 +1,64 @@
-placeholder
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#79c7ef">
+<title>Minecraft.io — Block Builder</title>
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#79c7ef;font-family:system-ui,sans-serif}canvas{display:block;width:100%;height:100%}#hud{position:fixed;inset:0;color:white;pointer-events:none;text-shadow:0 2px 3px #000b}#topbar{position:absolute;top:14px;left:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}#brand{font-weight:900;font-size:19px}#help,#compass{padding:7px 10px;border:1px solid #ffffff50;border-radius:9px;background:#152534bb;font-size:12px}#compass{font-weight:800;min-width:100px;text-align:center}#crosshair{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%)}#crosshair:before,#crosshair:after{content:"";position:absolute;background:white;border:1px solid #222}#crosshair:before{width:2px;height:18px;left:8px}#crosshair:after{height:2px;width:18px;top:8px}#hotbar{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:3px;padding:6px;border:2px solid #ffffff8a;border-radius:9px;background:#17212ccc}.slot{position:relative;display:grid;place-items:center;width:44px;height:44px;border:2px solid #ffffff42;border-radius:5px;background:#ffffff19;font-size:22px}.slot.active{border-color:white;background:#ffffff40}.slot small{position:absolute;top:1px;left:4px;font-size:10px;font-weight:700}#tip{position:absolute;bottom:78px;left:50%;transform:translateX(-50%);padding:7px 10px;border-radius:7px;background:#17212cbb;font-size:12px;white-space:nowrap}#overlay{position:fixed;inset:0;z-index:3;display:grid;place-items:center;padding:20px;background:linear-gradient(#122b3b40,#122b3b85);color:white;text-align:center}#card{width:min(460px,100%);padding:28px;border:1px solid #ffffff70;border-radius:18px;background:#17212cef;box-shadow:0 22px 70px #0006}h1{margin:0 0 8px;font-size:clamp(30px,8vw,46px)}#card p{color:#d7e5ef;line-height:1.55}button{pointer-events:auto;border:0;border-radius:10px;padding:13px 22px;background:#68c64d;color:#10220c;font-weight:850;font-size:16px;cursor:pointer}#error{display:none;color:#ffd1d1;font-size:13px}@media(max-width:520px){#help{display:none}.slot{width:41px;height:41px}#hotbar{bottom:12px}#tip{bottom:66px;font-size:11px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="hud"><div id="topbar"><div id="brand">🧱 Minecraft.io</div><div id="compass">N ↑</div><div id="help">WASD move · Mouse position aims · Enter place · Ctrl break · Space jump</div></div><div id="crosshair"></div><div id="tip">Choose a block with 1–6</div><div id="hotbar"></div></div>
+<div id="overlay"><div id="card"><h1>Block Builder</h1><p>Explore a block world. Break blocks and build your own way.</p><p><b>WASD</b> move · Move the mouse to aim · <b>Space</b> jump<br><b>Ctrl</b> break · <b>Enter</b> place · <b>1–6</b> choose block<br><small>The mouse position on the screen sets your view. Press Esc to pause.</small></p><button id="start">Play</button><p id="error"></p></div></div>
+<script type="module">
+import * as THREE from 'three';
+const overlay=document.querySelector('#overlay'),errorBox=document.querySelector('#error'),hotbar=document.querySelector('#hotbar'),compass=document.querySelector('#compass');
+const R=12,MIN_Y=-40;
+const TYPES=[['grass','Grass','🟩',0x62ad45],['dirt','Dirt','🟫',0x8b5a35],['stone','Stone','⬜',0x92999b],['wood','Wood','🪵',0x9b682f],['sand','Sand','🟨',0xc2a477],['gold','Gold','🟨',0xd9a51c]];
+let selected=0,playing=false,mouseX=innerWidth/2,mouseY=innerHeight/2;
+const slots=TYPES.map(([id,name,icon],i)=>{const s=document.createElement('div');s.className='slot'+(!i?' active':'');s.title=`${i+1}: ${name}`;s.innerHTML=`<small>${i+1}</small>${icon}`;hotbar.append(s);return s});
+function choose(i){selected=(i+TYPES.length)%TYPES.length;slots.forEach((s,n)=>s.classList.toggle('active',n===selected));document.querySelector('#tip').textContent=`Selected: ${TYPES[selected][1]} · 1–6 to change`;}
+try{
+ const scene=new THREE.Scene();scene.background=new THREE.Color(0x79c7ef);scene.fog=new THREE.Fog(0x79c7ef,27,64);
+ const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,120);
+ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;document.body.prepend(renderer.domElement);
+ scene.add(new THREE.HemisphereLight(0xdff4ff,0x69734a,2.1));const sun=new THREE.DirectionalLight(0xfff1cf,2.2);sun.position.set(-12,24,12);scene.add(sun);
+ // Explicit per-type materials prevent undefined colors from making every block stone-gray.
+ const mats={grass:new THREE.MeshLambertMaterial({color:0x62ad45}),dirt:new THREE.MeshLambertMaterial({color:0x8b5a35}),stone:new THREE.MeshLambertMaterial({color:0x92999b}),wood:new THREE.MeshLambertMaterial({color:0x9b682f}),sand:new THREE.MeshLambertMaterial({color:0xc2a477}),gold:new THREE.MeshLambertMaterial({color:0xd9a51c,emissive:0x754000,emissiveIntensity:.35})};
+ const cube=new THREE.BoxGeometry(1,1,1),blocks=new Map(),meshes=new Map(),key=(x,y,z)=>`${x},${y},${z}`,dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+ const inside=(x,z)=>x>=-R&&x<=R&&z>=-R&&z<=R;
+ function blockAt(x,y,z){return blocks.get(key(Math.round(x),Math.round(y),Math.round(z)));}
+ function height(x,z){return Math.max(1,Math.round(2+Math.sin(x*.43)*.8+Math.cos(z*.38)*.65+Math.sin((x+z)*.24)*.45));}
+ function exposed(x,y,z){return dirs.some(([dx,dy,dz])=>!blocks.has(key(x+dx,y+dy,z+dz)));}
+ function drawBlock(x,y,z,type){const k=key(x,y,z);if(meshes.has(k))return;const mesh=new THREE.Mesh(cube,mats[type]||mats.stone);mesh.position.set(x,y,z);mesh.userData={x,y,z,type};scene.add(mesh);meshes.set(k,mesh);}
+ function addBlock(x,y,z,type){x=Math.round(x);y=Math.round(y);z=Math.round(z);const k=key(x,y,z);if(blocks.has(k)||!inside(x,z)||y<MIN_Y)return;blocks.set(k,type);if(exposed(x,y,z))drawBlock(x,y,z,type);for(const [dx,dy,dz] of dirs){const nx=x+dx,ny=y+dy,nz=z+dz,nk=key(nx,ny,nz),nt=blocks.get(nk);if(nt&&!meshes.has(nk)&&exposed(nx,ny,nz))drawBlock(nx,ny,nz,nt);}}
+ function removeBlock(mesh){const {x,y,z}=mesh.userData;if(y<MIN_Y+1)return;blocks.delete(key(x,y,z));scene.remove(mesh);meshes.delete(key(x,y,z));for(const [dx,dy,dz] of dirs){const nx=x+dx,ny=y+dy,nz=z+dz,nt=blocks.get(key(nx,ny,nz));if(nt&&!meshes.has(key(nx,ny,nz))&&exposed(nx,ny,nz))drawBlock(nx,ny,nz,nt);}}
+ // Generate a walkable grassy island with a deep, solid stone base.
+ for(let x=-R;x<=R;x++)for(let z=-R;z<=R;z++){const top=height(x,z);for(let y=MIN_Y;y<=top;y++){const type=y===top?'grass':y>=top-2?'dirt':'stone';blocks.set(key(x,y,z),type);}}
+ for(const [k,type] of blocks){const [x,y,z]=k.split(',').map(Number);if(exposed(x,y,z))drawBlock(x,y,z,type);}
+ // Trees add recognizable landmarks; their leaves are green blocks.
+ for(const [tx,tz] of [[-7,-4],[6,5],[2,-8],[-3,8]]){const base=height(tx,tz);for(let y=1;y<=3;y++)addBlock(tx,base+y,tz,'wood');for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)for(let dy=2;dy<=4;dy++)if(Math.abs(dx)+Math.abs(dz)+Math.max(0,dy-3)<=3&&!(dx===0&&dz===0&&dy<4))addBlock(tx+dx,base+dy,tz+dz,'grass');}
+ const spawnY=height(0,0)+2.12,player={position:new THREE.Vector3(0,spawnY,0),velocityY:0,yaw:0,pitch:0,onGround:false};
+ const keys=new Set(),ray=new THREE.Raycaster();ray.far=8;
+ function updateAim(){const w=Math.max(innerWidth,1),h=Math.max(innerHeight,1);player.yaw=(.5-mouseX/w)*Math.PI*2;player.pitch=THREE.MathUtils.clamp((.5-mouseY/h)*Math.PI*.82,-1.45,1.45);}
+ function updateCamera(){camera.position.copy(player.position);camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;const deg=(((-player.yaw*180/Math.PI)%360)+360)%360,labels=['N','NE','E','SE','S','SW','W','NW'];compass.textContent=`${labels[Math.round(deg/45)%8]} ↑ ${Math.round(deg)}°`;}
+ function solidAt(x,y,z){if(!inside(x,z)||y<MIN_Y)return true;return blocks.has(key(Math.round(x),Math.round(y),Math.round(z)));}
+ function collidesAt(x,y,z){const feet=y-1.6,head=y-.25;for(const px of [x-.22,x+.22])for(const pz of [z-.22,z+.22])if(solidAt(px,feet+.15,pz)||solidAt(px,head,pz))return true;return false;}
+ function targetBlock(){ray.setFromCamera(new THREE.Vector2(0,0),camera);return ray.intersectObjects([...meshes.values()],false)[0];}
+ function mine(){if(!playing)return;const hit=targetBlock();if(hit)removeBlock(hit.object);}
+ function place(){if(!playing)return;const hit=targetBlock();if(!hit||!hit.face)return;const normal=hit.face.normal.clone().transformDirection(hit.object.matrixWorld),{x,y,z}=hit.object.userData,px=x+Math.round(normal.x),py=y+Math.round(normal.y),pz=z+Math.round(normal.z);if(Math.abs(px-player.position.x)<.75&&Math.abs(pz-player.position.z)<.75&&Math.abs(py-(player.position.y-1))<1.8)return;addBlock(px,py,pz,TYPES[selected][0]);}
+ document.querySelector('#start').addEventListener('click',()=>{playing=true;overlay.style.display='none';mouseX=innerWidth/2;mouseY=innerHeight/2;updateAim();});
+ document.addEventListener('mousemove',e=>{mouseX=e.clientX;mouseY=e.clientY;if(playing)updateAim();});
+ document.addEventListener('keydown',e=>{if(e.code==='Escape'&&playing){playing=false;overlay.style.display='grid';return;}if(e.code==='Enter'&&playing){e.preventDefault();place();return;}if((e.code==='ControlLeft'||e.code==='ControlRight')&&playing){e.preventDefault();mine();return;}keys.add(e.code);if(e.code.startsWith('Digit')){const n=Number(e.code.slice(5));if(n>=1&&n<=TYPES.length)choose(n-1);}if(e.code==='Space')e.preventDefault();});
+ document.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>keys.clear());
+ let prev=performance.now();function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-prev)/1000,.05);prev=now;if(playing){const forward=Number(keys.has('KeyW'))-Number(keys.has('KeyS')),side=Number(keys.has('KeyD'))-Number(keys.has('KeyA')),length=Math.hypot(forward,side)||1,speed=keys.has('ShiftLeft')?7:4.5,dx=(-Math.sin(player.yaw)*forward+Math.cos(player.yaw)*side)/length*speed*dt,dz=(-Math.cos(player.yaw)*forward-Math.sin(player.yaw)*side)/length*speed*dt;
+ if(Math.abs(player.position.x+dx)<R-.3&&!collidesAt(player.position.x+dx,player.position.y,player.position.z))player.position.x+=dx;if(Math.abs(player.position.z+dz)<R-.3&&!collidesAt(player.position.x,player.position.y,player.position.z+dz))player.position.z+=dz;
+ if(keys.has('Space')&&player.onGround){player.velocityY=7;player.onGround=false;}const oldFeet=player.position.y-1.6;player.velocityY-=19*dt;const nextY=player.position.y+player.velocityY*dt,nextFeet=nextY-1.6;let landing=null;
+ if(player.velocityY<=0){for(const px of [player.position.x-.2,player.position.x+.2])for(const pz of [player.position.z-.2,player.position.z+.2])for(let by=Math.floor(oldFeet+.5);by>=Math.floor(nextFeet-.5);by--){if(solidAt(px,by,pz)){const top=by+.5;if(oldFeet>=top-.03&&nextFeet<=top+.03)landing=landing===null?top:Math.max(top,landing);break;}}}
+ if(landing!==null){player.position.y=landing+1.6;player.velocityY=0;player.onGround=true;}else{player.position.y=nextY;player.onGround=false;}if(player.position.y<MIN_Y+2){player.position.set(0,spawnY,0);player.velocityY=0;}}
+ updateCamera();renderer.render(scene,camera);}
+ requestAnimationFrame(animate);window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));mouseX=Math.min(mouseX,innerWidth);mouseY=Math.min(mouseY,innerHeight);});
+}catch(e){console.error(e);errorBox.style.display='block';errorBox.textContent='The game could not start. Use a modern browser with WebGL and an internet connection.';}
+</script>
+</body></html>
